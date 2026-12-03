@@ -821,6 +821,7 @@ body.viewer-mode header, body.viewer-mode .container { margin-left: 0 !important
 </div>
 </div>
 <button class="secondary" id="editBtn" onclick="exitPreview()" style="display:none;">Back to Edit</button>
+<button type="button" class="secondary" id="wcBtn" title="Spelling, grammar, punctuation and spacing check">&#9997; Writing Check</button>
 
 <button class="red" onclick="clearAll()">Clear</button>
 
@@ -889,6 +890,13 @@ It's been 20 minutes since your last save. Click "Save Data" to avoid losing you
 <input type="hidden" id="programme">
 </div>
 <div class="field full"><label>Program Code:</label><input id="programmeCode" readonly></div>
+<div class="field"><label>Course Title</label>
+<div class="cc-wrap">
+<input id="courseTitle" autocomplete="off" placeholder="Select from register or type..." oninput="toUpperInput(this)" style="text-transform:uppercase;">
+<button type="button" class="cc-caret" id="courseTitleCaret" tabindex="-1" title="Show course register" aria-label="Show course register">&#9662;</button>
+</div>
+</div>
+<div class="field"><label>Scheme (e.g. K)</label><input id="curriculumScheme" value="K"></div>
 <div class="field"><label>Semester :</label><select id="semester">
     <option value="">Select Semester...</option>
     <option value="First">First</option>
@@ -898,13 +906,6 @@ It's been 20 minutes since your last save. Click "Save Data" to avoid losing you
     <option value="Fifth">Fifth</option>
     <option value="Sixth">Sixth</option>
 </select></div>
-<div class="field"><label>Scheme (e.g. K)</label><input id="curriculumScheme" value="K"></div>
-<div class="field"><label>Course Title</label>
-<div class="cc-wrap">
-<input id="courseTitle" autocomplete="off" placeholder="Select from register or type..." oninput="toUpperInput(this)" style="text-transform:uppercase;">
-<button type="button" class="cc-caret" id="courseTitleCaret" tabindex="-1" title="Show course register" aria-label="Show course register">&#9662;</button>
-</div>
-</div>
 <div class="field"><label>Course Code</label><input id="courseCode"></div>
 <div class="field"><label>Course Category / Abbreviation</label><input id="category" value="DSC"></div>
 <div class="field"><label>Abbr (short course code, e.g. IRO)</label><input id="abbr" oninput="toUpperInput(this)" style="text-transform:uppercase;"></div>
@@ -1325,7 +1326,7 @@ function addTheory(d={}){
 
     let tloHTML = `<div class="dyn-list" data-type="tlo">` + tlos.map(v => dynRowHTML(v)).join('') + `</div><button type="button" class="add-btn" onclick="addDynItem(this)">+ TLO</button>`;
 
-    let contentHTML = `<label style="display:block; font-weight:600; font-size:12px; margin-bottom:6px; color:#475569; text-transform:uppercase; letter-spacing:0.05em;">Chapter / Unit Name</label><input class="unit-title" oninput="syncWeightage()" placeholder="e.g. Unit 1 — Introduction to Robotics" value="${esc(d.unitTitle||'')}" style="font-weight:700; margin-bottom:10px;">` + `<div class="dyn-list" data-type="content">` + contents.map(v => dynRowHTML(v)).join('') + `</div><button type="button" class="add-btn" onclick="addDynItem(this)">+ Topic</button>`;
+    let contentHTML = `<label style="display:block; font-weight:600; font-size:12px; margin-bottom:6px; color:#475569; text-transform:uppercase; letter-spacing:0.05em;">Chapter / Unit Name</label><input class="unit-title" oninput="syncWeightage()" placeholder="Introduction to Robotics" value="${esc(d.unitTitle||'')}" style="font-weight:700; margin-bottom:10px;">` + `<div class="dyn-list" data-type="content">` + contents.map(v => dynRowHTML(v)).join('') + `</div><button type="button" class="add-btn" onclick="addDynItem(this)">+ Topic</button>`;
 
     $('theoryTable').querySelector('tbody').insertAdjacentHTML('beforeend',
     `<tr>
@@ -3040,16 +3041,17 @@ body.cmt-open #cmtFab { display: none !important; }
       const need = Math.min(10, preT.length + sufT.length);
       if ((need > 0 && bs >= need) || (occ.length === 1 && q.length >= 40)) return { s: best, e: best + len, state: "moved" };
     }
-    // 3) the commented text itself was edited or deleted: find the words that surrounded it (before AND after it)
-    if (preT.length >= 8 && sufT.length >= 8) {
+    // 3) the commented text itself was edited or deleted: find the words that surrounded it (before AND after it); spaces around the gap do not matter
+    const preU = preT.replace(/\s+$/, ""), sufU = sufT.replace(/^\s+/, "");
+    if (preU.length >= 8 && sufU.length >= 8) {
       let bestR = null;
       from = 0;
-      while ((i = text.indexOf(preT, from)) !== -1) {
-        const a = i + preT.length, j = text.indexOf(sufT, a);
+      while ((i = text.indexOf(preU, from)) !== -1) {
+        const a = i + preU.length, j = text.indexOf(sufU, a);
         if (j !== -1 && j - a <= len + 400 && (!bestR || Math.abs(a - c.s) < Math.abs(bestR.s - c.s))) bestR = { s: a, e: j };
         from = i + 1;
       }
-      if (bestR) return { s: bestR.s, e: bestR.e, state: bestR.e > bestR.s ? "edited" : "pin" };
+      if (bestR) return { s: bestR.s, e: bestR.e, state: text.slice(bestR.s, bestR.e).trim() === "" ? "pin" : "edited" };
     }
     return null;
   }
@@ -3422,6 +3424,446 @@ body.cmt-open #cmtFab { display: none !important; }
     obsOn();
     setInterval(async () => { if (previewOn() && !document.hidden && !CMT.dirty && !byId("cmtCompose").style.display.includes("block")) { await load(); render(); } }, POLL_MS);
     updateFab();
+  }
+  init();
+})();
+</script>
+
+<style>
+/* ===== Writing check (spelling, grammar, punctuation, spacing) ===== */
+.wc-bad { text-decoration: underline wavy #e11d48; text-decoration-thickness: 1.5px; text-underline-offset: 2px; cursor: pointer; }
+.wc-bad.wc-style { text-decoration-color: #2563eb; }
+.wc-bad.wc-flash { background: #fde68a; }
+#wcPanel { position: fixed; top: 0; right: 0; bottom: 0; width: 400px; max-width: 94vw; z-index: 660; background: #fff; box-shadow: -10px 0 34px rgba(15,23,42,.2);
+  display: flex; flex-direction: column; transform: translateX(105%); transition: transform .2s ease; }
+#wcPanel.open { transform: none; }
+body.wc-open #cmtFab { display: none !important; }
+#wcPanel .hd { padding: 14px 16px 10px; border-bottom: 1px solid #e2e8f0; }
+#wcPanel .hd h3 { margin: 0 0 6px; font-size: 15px; color: #1e293b; display: flex; justify-content: space-between; align-items: center; }
+#wcPanel .sub { font-size: 12px; color: #64748b; margin-bottom: 8px; }
+#wcPanel .ctl { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; font-size: 12px; color: #475569; }
+#wcPanel label { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; font-weight: 500; color: #475569; margin: 0; text-transform: none; letter-spacing: 0; }
+#wcPanel label input { width: auto; padding: 0; margin: 0; box-shadow: none; }
+#wcList { flex: 1; overflow: auto; padding: 10px 12px; background: #f8fafc; }
+.wc-item { background: #fff; border: 1px solid #e2e8f0; border-left: 4px solid #e11d48; border-radius: 9px; padding: 9px 11px; margin-bottom: 9px; font-size: 12.5px; color: #1e293b; }
+.wc-item.style { border-left-color: #2563eb; }
+.wc-item.flash { box-shadow: 0 0 0 3px rgba(124,58,237,.35); }
+.wc-item .where { font-size: 11px; color: #94a3b8; margin-bottom: 3px; }
+.wc-item .ctx { font-family: Georgia, 'Times New Roman', serif; font-size: 13px; background: #f8fafc; border-radius: 6px; padding: 5px 7px; margin: 4px 0; white-space: pre-wrap; word-break: break-word; }
+.wc-item .ctx b { background: #fee2e2; color: #b91c1c; border-radius: 3px; padding: 0 2px; }
+.wc-item .msg { color: #475569; margin-bottom: 5px; }
+.wc-item .acts { display: flex; gap: 5px; flex-wrap: wrap; }
+.wc-empty { font-size: 12.5px; color: #64748b; padding: 6px 2px; }
+#wcFoot { padding: 8px 14px; border-top: 1px solid #e2e8f0; font-size: 11.5px; color: #64748b; min-height: 34px; }
+@media print { .wc-bad { text-decoration: none !important; background: none !important; } #wcPanel { display: none !important; } }
+</style>
+<script>
+/* =====================================================================
+   WRITING CHECK
+   1. Edit mode: the browser's own spell-check is switched on for every text field (red wavy lines while typing).
+   2. "Writing Check" panel: built-in checker for common spelling slips, commas / full stops / spacing, repeated words,
+      capital letters, a/an and brackets. Works on the form (edit mode, with one-click Fix) and on the Preview
+      (problem words are underlined).
+   3. Optional online grammar & spelling check (LanguageTool). Only runs when you press the button, because it sends the
+      text of the form to api.languagetool.org.
+   ===================================================================== */
+(function () {
+  "use strict";
+  function user() { try { return String((JSON.parse(sessionStorage.getItem("autonomy2026_auth") || "null") || {}).username || "").toLowerCase(); } catch (e) { return ""; } }
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem("las_pref_" + user() + "_" + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem("las_pref_" + user() + "_" + k, JSON.stringify(v)); } catch (e) { /* ignore */ } }
+  };
+  const byId = id => document.getElementById(id);
+  const previewOn = () => { const p = byId("preview"); return !!p && p.style.display === "block"; };
+  function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
+  const WC = window.WC = { items: [], online: [], ignore: new Set(store.get("wcIgnore", [])), underline: store.get("wcUnderline", true), onlineBusy: false };
+
+  /* ---------- 1. browser spell-check on every text field ---------- */
+  const NO_SPELL = "#courseCode,#abbr,#programmeCode,#curriculumScheme,#category,#programme,#programHeadName,#cdcInchargeName,.web-link,.expert-name,#cmtComposeT";
+  function markSpell(root) {
+    const list = root.querySelectorAll ? [].slice.call(root.querySelectorAll("textarea, input")) : [];
+    if (root.matches && root.matches("textarea, input")) list.push(root);
+    list.forEach(f => {
+      if (f.tagName === "INPUT" && f.type && f.type !== "text") return;
+      const ok = !f.matches(NO_SPELL);
+      f.setAttribute("spellcheck", ok ? "true" : "false");
+      if (ok) f.setAttribute("lang", "en");
+    });
+  }
+
+  /* ---------- 2. the checker ---------- */
+  const MISSPELL = {};
+  ("recieve:receive,recieved:received,reciept:receipt,occured:occurred,occurence:occurrence,occurences:occurrences,seperate:separate,seperately:separately,definately:definitely," +
+   "enviroment:environment,enviromental:environmental,managment:management,developement:development,acheive:achieve,acheived:achieved,achievment:achievement,adress:address," +
+   "begining:beginning,beleive:believe,calender:calendar,comming:coming,concious:conscious,existance:existence,goverment:government,independant:independent,knowlege:knowledge," +
+   "lenght:length,neccessary:necessary,necessery:necessary,occassion:occasion,pratical:practical,practicle:practical,recomend:recommend,recomended:recommended,refered:referred," +
+   "succesful:successful,sucessful:successful,sucess:success,succes:success,tommorow:tomorrow,untill:until,wich:which,wether:whether,writting:writing,wrtiting:writing," +
+   "accomodate:accommodate,acommodate:accommodate,accross:across,agressive:aggressive,aparent:apparent,apparantly:apparently,arguement:argument,assesment:assessment,assesments:assessments," +
+   "basicly:basically,buisness:business,bussiness:business,catagory:category,catagories:categories,cheif:chief,collegue:colleague,comittee:committee,commitee:committee," +
+   "compatability:compatibility,completly:completely,concieve:conceive,curiculum:curriculum,curriculam:curriculum,curicculum:curriculum,decison:decision,desicion:decision," +
+   "dependant:dependent,desparate:desperate,diffrent:different,diffence:difference,dissapear:disappear,dissapoint:disappoint,embarass:embarrass,equiptment:equipment,equipement:equipment," +
+   "excercise:exercise,exersize:exercise,experiance:experience,experiement:experiment,experment:experiment,familar:familiar,finaly:finally,foward:forward,fourty:forty," +
+   "freind:friend,gaurd:guard,guidence:guidance,happend:happened,harrass:harass,heigth:height,hieght:height,immediatly:immediately,importent:important,incase:in case," +
+   "intrest:interest,intresting:interesting,knwo:know,labratory:laboratory,laborotory:laboratory,liason:liaison,libary:library,lisence:license,maintainance:maintenance," +
+   "mantain:maintain,mesure:measure,mesurement:measurement,millenium:millennium,miniscule:minuscule,mischevious:mischievous,mispell:misspell,noticable:noticeable,occuring:occurring," +
+   "oppurtunity:opportunity,oppertunity:opportunity,orignal:original,paralel:parallel,parliment:parliament,peice:piece,performence:performance,persue:pursue,posession:possession," +
+   "prefered:preferred,presance:presence,priviledge:privilege,proceedure:procedure,proffesional:professional,profesional:professional,pronounciation:pronunciation,publically:publicly," +
+   "quater:quarter,questionaire:questionnaire,realy:really,reccomend:recommend,relevent:relevant,religous:religious,remeber:remember,repitition:repetition,resistence:resistance," +
+   "responsability:responsibility,restaraunt:restaurant,rythm:rhythm,sacrafice:sacrifice,scedule:schedule,sience:science,sieze:seize,sentance:sentence,similiar:similar," +
+   "sincerly:sincerely,speach:speech,stregth:strength,strenght:strength,supercede:supersede,suprise:surprise,tecnology:technology,technolgy:technology,temperture:temperature," +
+   "tendancy:tendency,therefor:therefore,thier:their,threshhold:threshold,tounge:tongue,truely:truly,unforseen:unforeseen,unfortunatly:unfortunately,usefull:useful," +
+   "vaccum:vacuum,vehical:vehicle,visable:visible,wierd:weird,wellfare:welfare,whereever:wherever,wilfull:wilful,withing:within,woudl:would,yeild:yield,teh:the,adn:and," +
+   "engineeing:engineering,enginering:engineering,mechatroincs:mechatronics,roboitcs:robotics,roboics:robotics,sensers:sensors,sensores:sensors,actuater:actuator,actuaters:actuators," +
+   "controler:controller,microcontroler:microcontroller,programing:programming,programmming:programming,algorthm:algorithm,algoritm:algorithm,electrcal:electrical,elecrical:electrical," +
+   "circut:circuit,circit:circuit,voltge:voltage,resistor:resistor,capacitor:capacitor,hydrualic:hydraulic,hydraulc:hydraulic,pnuematic:pneumatic,pneumetic:pneumatic," +
+   "apllication:application,aplication:application,appliction:application,principal:principle,explaination:explanation,discription:description,desciption:description," +
+   "analyse:analyse,analyze:analyze,demonstate:demonstrate,demostrate:demonstrate,identfy:identify,idenitfy:identify,calcuate:calculate,calculaton:calculation,measurment:measurement").split(",")
+    .forEach(p => { const a = p.split(":"); if (a[0] !== a[1]) MISSPELL[a[0]] = a[1]; });
+  const MISSPELL_RE = new RegExp("\\b(" + Object.keys(MISSPELL).join("|") + ")\\b", "gi");
+  const ABBR = new Set(["e.g", "i.e", "etc", "vs", "fig", "no", "eq", "approx", "cf", "viz", "al", "dr", "mr", "mrs", "ms", "prof", "sr", "jr", "st", "ref", "sec"]);
+  const SAFE_RULES = new Set(["double-space", "space-before-punct", "missing-space", "multi-punct", "paren-space"]);
+  const RULE_LABEL = { "double-space": "Extra spaces", "space-before-punct": "Space before punctuation", "missing-space": "Missing space", "multi-punct": "Repeated punctuation",
+    "repeated-word": "Repeated word", "capital": "Capital letter", "capital-i": "Capital I", "a-an": "A / An", "paren-space": "Brackets", "spelling": "Spelling", "end-punct": "Full stop" };
+
+  function protectedRanges(t) {
+    const r = [], re = /https?:\/\/\S+|www\.\S+|\S+@\S+\.\S+|\b[\w-]+\.(?:com|org|in|net|edu|gov|io|js|py|html|css|pdf|docx|xlsx|ino)\b/gi;
+    let m; while ((m = re.exec(t))) r.push([m.index, m.index + m[0].length]);
+    return r;
+  }
+  function matchCase(from, to) {
+    if (from === from.toUpperCase() && from.length > 1) return to.toUpperCase();
+    if (from[0] === from[0].toUpperCase()) return to[0].toUpperCase() + to.slice(1);
+    return to;
+  }
+  // opts: {lines: true when a new line starts a new sentence, spaces: check double spaces, start: capital at the start, para: paragraph field}
+  function checkText(t, opts) {
+    opts = opts || {};
+    const out = [], prot = protectedRanges(t);
+    const add = (s, e, rule, msg, repl) => {
+      if (prot.some(x => s < x[1] && e > x[0])) return;
+      out.push({ s, e, rule, msg, repl: Array.isArray(repl) ? repl : [repl], bad: t.slice(s, e) });
+    };
+    let m, re;
+    if (opts.spaces !== false) {
+      re = /(?<=\S)[ \t]{2,}(?=\S)/g;
+      while ((m = re.exec(t))) add(m.index, m.index + m[0].length, "double-space", "More than one space in a row.", " ");
+    }
+    re = /[ \t]+([,.;:!?])(?=\s|$|[A-Za-z(])/g;
+    while ((m = re.exec(t))) {
+      const prev = t[m.index - 1], next = t[m.index + m[0].length];
+      if (/\d/.test(prev || "") && /\d/.test(next || "")) continue;
+      if (m[1] === "." && /\.$/.test(t.slice(0, m.index))) continue;
+      add(m.index, m.index + m[0].length, "space-before-punct", "No space is needed before \u201c" + m[1] + "\u201d.", m[1]);
+    }
+    re = /([,;:!?])(?=[A-Za-z])/g;
+    while ((m = re.exec(t))) add(m.index, m.index + 1, "missing-space", "Add a space after \u201c" + m[1] + "\u201d.", m[1] + " ");
+    re = /([a-z]{2,})\.(?=[A-Z][a-z])/g;
+    while ((m = re.exec(t))) { if (ABBR.has(m[1].toLowerCase())) continue; add(m.index + m[1].length, m.index + m[1].length + 1, "missing-space", "Add a space after the full stop.", ". "); }
+    re = /([,;:])\1+/g;
+    while ((m = re.exec(t))) add(m.index, m.index + m[0].length, "multi-punct", "Repeated punctuation.", m[1]);
+    re = /(?<!\.)\.\.(?!\.)/g;
+    while ((m = re.exec(t))) add(m.index, m.index + 2, "multi-punct", "Two full stops in a row.", ".");
+    re = /\(\s+|\s+\)/g;
+    while ((m = re.exec(t))) add(m.index, m.index + m[0].length, "paren-space", "No space needed inside the bracket.", m[0].trim());
+    re = /([A-Za-z]{2,})\((?![a-z]{0,2}\))/g;
+    while ((m = re.exec(t))) add(m.index + m[1].length, m.index + m[1].length + 1, "paren-space", "Add a space before the bracket.", " (");
+    re = /\)(?=[A-Za-z0-9])/g;
+    while ((m = re.exec(t))) add(m.index, m.index + 1, "paren-space", "Add a space after the bracket.", ") ");
+    re = /\b([A-Za-z]{2,})(\s+)\1\b/gi;
+    while ((m = re.exec(t))) { if (/^(had|that)$/i.test(m[1])) continue; add(m.index, m.index + m[0].length, "repeated-word", "The word \u201c" + m[1] + "\u201d is repeated.", m[1]); }
+    // capital letters at the start of the text and of sentences
+    const starts = [], cap = (idx) => {
+      const ch = t[idx]; if (!/[a-z]/.test(ch)) return;
+      const word = (t.slice(idx).match(/^[A-Za-z.]+/) || [""])[0];
+      if (/^[a-z]+[A-Z]/.test(word) || /^(e\.g|i\.e)/i.test(word)) return;
+      add(idx, idx + 1, "capital", "Start the sentence with a capital letter.", ch.toUpperCase());
+    };
+    if (opts.start !== false) { const f = t.search(/\S/); if (f >= 0) starts.push(f); }
+    re = opts.lines ? /(?:[.!?]\s+|\n\s*)([a-z])/g : /[.!?]\s+([a-z])/g;
+    while ((m = re.exec(t))) {
+      const idx = m.index + m[0].length - 1;
+      const before = t.slice(0, m.index + (m[0][0] === "\n" ? 0 : 1)), wb = (before.match(/([A-Za-z.]+)\.?$/) || ["", ""])[1].toLowerCase().replace(/\.$/, "");
+      if (m[0][0] !== "\n" && ABBR.has(wb)) continue;
+      if (m[0][0] === "\n" && /[,;:]$/.test(t.slice(0, m.index).trimEnd())) continue;
+      starts.push(idx);
+    }
+    starts.forEach(cap);
+    re = /(?<![(\w])\bi\b(?![.)\w'-])/g;
+    while ((m = re.exec(t))) add(m.index, m.index + 1, "capital-i", "Write \u201cI\u201d as a capital letter.", "I");
+    re = /\b([Aa])(\s+)([aeiouAEIOU][a-z]+)\b/g;
+    while ((m = re.exec(t))) { if (/^(uni|use|usu|uti|eu|one|once|ura|ubi|uk)/i.test(m[3])) continue; add(m.index, m.index + m[0].length, "a-an", "Use \u201can\u201d before a vowel sound.", m[1] + "n" + m[2] + m[3]); }
+    re = /\b([Aa]n)(\s+)([b-df-hj-np-tv-z][a-z]{2,})\b/g;
+    while ((m = re.exec(t))) { if (/^h/i.test(m[3])) continue; add(m.index, m.index + m[0].length, "a-an", "Use \u201ca\u201d before a consonant sound.", m[1].slice(0, 1) + m[2] + m[3]); }
+    MISSPELL_RE.lastIndex = 0;
+    while ((m = MISSPELL_RE.exec(t))) add(m.index, m.index + m[0].length, "spelling", "Possible spelling mistake.", matchCase(m[0], MISSPELL[m[0].toLowerCase()]));
+    if (opts.para) {
+      const tt = t.replace(/\s+$/, ""), words = (tt.match(/\S+/g) || []).length;
+      if (words >= 8 && !/\n/.test(tt) && !/[.!?:;)\u2026]$/.test(tt)) add(tt.length, tt.length, "end-punct", "This sentence has no full stop at the end.", ".");
+    }
+    out.sort((a, b) => a.s - b.s || a.e - b.e);
+    const res = []; let last = -1;
+    out.forEach(x => { if (x.s >= last) { res.push(x); last = Math.max(x.e, x.s + 1); } });
+    return res;
+  }
+  const ignoreKey = it => it.rule + "|" + String(it.bad).toLowerCase();
+  const keep = it => !WC.ignore.has(ignoreKey(it));
+
+  /* ---------- scanning the form (edit mode) ---------- */
+  const SKIP_FIELDS = "#courseCode,#abbr,#programmeCode,#curriculumScheme,#category,#programme,#programHeadName,#cdcInchargeName,.web-link,.expert-name,#courseSuggest *";
+  function textFields() {
+    return [].slice.call(document.querySelectorAll("#form input, #form textarea")).filter(f => {
+      if (f.closest("#viewAllCard,#wcPanel,#cmtPanel")) return false;
+      if (f.tagName === "INPUT" && f.type && f.type !== "text") return false;
+      if (f.readOnly || f.disabled || f.matches(SKIP_FIELDS)) return false;
+      return /[A-Za-z]{3,}/.test(f.value || "");
+    });
+  }
+  function whereOf(f) {
+    const card = f.closest(".card"), h = card && card.querySelector("h2");
+    let lab = "";
+    const fld = f.closest(".field"); if (fld && fld.querySelector("label")) lab = fld.querySelector("label").textContent.replace(/\s+/g, " ").trim();
+    const tr = f.closest("tr"); if (!lab && tr) lab = "Row " + (tr.rowIndex + 1);
+    if (!lab && f.classList.contains("unit-title")) lab = "Chapter / Unit Name";
+    if (!lab) { const row = f.closest(".dyn-list"); lab = row ? ({ tlo: "TLO", content: "Topic", llo: "LLO" }[row.getAttribute("data-type")] || "Item") : (f.placeholder || "Field"); }
+    return (h ? h.textContent.replace(/\s+/g, " ").trim() : "") + "  \u203a  " + lab;
+  }
+  function scanForm() {
+    const items = [];
+    textFields().forEach(f => {
+      const v = f.value, para = /^(rationale|employer)$/.test(f.id);
+      checkText(v, { lines: f.tagName === "TEXTAREA", para }).filter(keep).forEach(x => items.push(Object.assign(x, { field: f, where: whereOf(f), snap: v })));
+    });
+    // online results that still describe the current text
+    WC.online = WC.online.filter(o => o.field.value === o.snap);
+    WC.online.filter(keep).forEach(o => {
+      if (!items.some(x => x.field === o.field && x.s < o.e && x.e > o.s)) items.push(o);
+    });
+    items.sort((a, b) => (a.field === b.field ? a.s - b.s : (a.field.compareDocumentPosition(b.field) & 2 ? 1 : -1)));
+    return items;
+  }
+
+  /* ---------- scanning the preview ---------- */
+  function previewGroups(root) {
+    const groups = [], cur = new Map();
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const par = n.parentElement; if (!par || par.closest(".preview-only, #cmtPrint, script, style")) continue;
+      if (!n.nodeValue.trim() && /^(TABLE|TBODY|THEAD|TFOOT|TR|COLGROUP)$/.test(par.nodeName)) continue;
+      const blk = par.closest("p,td,th,h1,h2,h3,li,div") || root;
+      let g = cur.get(blk);
+      if (!g || (n.previousSibling && n.previousSibling.nodeName === "BR")) { g = { blk, segs: [], text: "", afterBr: !!(n.previousSibling && n.previousSibling.nodeName === "BR") }; cur.set(blk, g); groups.push(g); }
+      g.segs.push({ n, s: g.text.length, e: g.text.length + n.nodeValue.length }); g.text += n.nodeValue;
+    }
+    return groups;
+  }
+  function clearUnderlines(root) {
+    root.querySelectorAll("span.wc-bad").forEach(s => { const p = s.parentNode; while (s.firstChild) p.insertBefore(s.firstChild, s); p.removeChild(s); });
+    root.normalize();
+  }
+  function sectionOf(root, node) {
+    let sec = ""; root.querySelectorAll("h2").forEach(h => { if (h.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) sec = h.textContent.replace(/\s+/g, " ").trim(); });
+    return sec;
+  }
+  function scanPreview() {
+    const paper = byId("paper"), items = [];
+    if (!paper || !paper.firstChild) return items;
+    clearUnderlines(paper);
+    const groups = previewGroups(paper);
+    groups.forEach(g => {
+      if (!/[A-Za-z]{3,}/.test(g.text)) return;
+      const found = checkText(g.text, { spaces: false, lines: false, para: false, start: !g.afterBr && !/^\s*\(?[ivx]{1,4}[.)](\s|$)/i.test(g.text) }).filter(keep).map(x => Object.assign(x, { snap: g.text }));
+      WC.online.filter(keep).forEach(o => {                                   // online findings: locate the same words in the preview
+        const ctx = String(o.pre || "") + o.bad + String(o.post || "");
+        let i = ctx.length > o.bad.length ? g.text.indexOf(ctx) : -1, off = String(o.pre || "").length;
+        if (i < 0) { i = g.text.indexOf(o.bad); off = 0; if (o.bad.length < 4) i = -1; }
+        if (i < 0) return;
+        const s = i + off;
+        if (!found.some(x => x.s < s + o.bad.length && x.e > s)) found.push({ s, e: s + o.bad.length, rule: o.rule, msg: o.msg, repl: o.repl, bad: o.bad, online: true, snap: g.text });
+      });
+      found.sort((a, b) => a.s - b.s);
+      const sec = sectionOf(paper, g.segs[0].n);
+      found.forEach(x => { x.group = g; x.where = sec; items.push(x); });
+    });
+    // underline (last first, so that earlier positions stay valid)
+    if (WC.underline) {
+      const byGroup = new Map();
+      items.forEach((x, i) => { x.id = i; if (!byGroup.has(x.group)) byGroup.set(x.group, []); byGroup.get(x.group).push(x); });
+      byGroup.forEach(list => list.slice().sort((a, b) => b.s - a.s).forEach(x => {
+        x.spans = [];
+        x.group.segs.forEach(sg => {
+          if (sg.e <= x.s || sg.s >= x.e || !sg.n.parentNode) return;
+          let node = sg.n; const a = Math.max(x.s, sg.s) - sg.s, b = Math.min(x.e, sg.e) - sg.s;
+          if (b <= a) return;
+          if (b < node.nodeValue.length) node.splitText(b);
+          if (a > 0) node = node.splitText(a);
+          const sp = document.createElement("span");
+          sp.className = "wc-bad" + (x.rule === "capital" || x.rule === "end-punct" || x.rule === "a-an" ? " wc-style" : ""); sp.setAttribute("data-wc", x.id);
+          sp.title = x.msg + (x.repl && x.repl[0] !== undefined && x.repl[0] !== "" ? "  \u2192  " + x.repl[0] : "");
+          node.parentNode.insertBefore(sp, node); sp.appendChild(node); x.spans.push(sp);
+        });
+      }));
+    } else items.forEach((x, i) => { x.id = i; x.spans = []; });
+    return items;
+  }
+
+  /* ---------- the panel ---------- */
+  function ctxOf(it) {
+    const t = it.field ? it.field.value : it.snap || "", a = Math.max(0, it.s - 28), b = Math.min(t.length, it.e + 28);
+    return { pre: (a > 0 ? "\u2026" : "") + t.slice(a, it.s), bad: t.slice(it.s, it.e) || "\u2423", post: t.slice(it.e, b) + (b < t.length ? "\u2026" : "") };
+  }
+  function render() {
+    const list = byId("wcList"); if (!list) return;
+    const pv = previewOn();
+    byId("wcMode").textContent = pv ? "Checking the Preview. Problem words are underlined. Use \u201cEdit this\u201d to fix them in the form." : "Checking the form. Use \u201cFix\u201d to correct a mistake in one click.";
+    list.textContent = "";
+    const items = WC.items;
+    byId("wcCount").textContent = items.length ? items.length + " thing" + (items.length === 1 ? "" : "s") + " to look at" : "No problems found";
+    byId("wcFixAll").style.display = pv ? "none" : "";
+    if (!items.length) { list.appendChild(el("div", "wc-empty", "Nothing to fix here. For a deeper spelling and grammar check use \u201cOnline check\u201d.")); return; }
+    items.slice(0, 250).forEach((it, idx) => {
+      const style = it.rule === "capital" || it.rule === "end-punct" || it.rule === "a-an";
+      const box = el("div", "wc-item" + (style ? " style" : "")); box.setAttribute("data-i", idx);
+      box.appendChild(el("div", "where", (it.where || "") + "   \u00b7   " + (RULE_LABEL[it.rule] || (it.online ? "Grammar / spelling (online)" : it.rule))));
+      const c = ctxOf(it), cx = el("div", "ctx"); cx.appendChild(document.createTextNode(c.pre)); cx.appendChild(el("b", "", c.bad)); cx.appendChild(document.createTextNode(c.post)); box.appendChild(cx);
+      box.appendChild(el("div", "msg", it.msg));
+      const acts = el("div", "acts");
+      if (!pv) (it.repl || []).slice(0, 3).forEach(r => { if (r === undefined) return; const b = el("button", "cmt-btn primary", r === "" ? "Remove" : "Fix: \u201c" + (r.length > 24 ? r.slice(0, 24) + "\u2026" : r) + "\u201d"); b.type = "button"; b.onclick = () => applyFix(it, r); acts.appendChild(b); });
+      else { const b = el("button", "cmt-btn", "Show"); b.type = "button"; b.onclick = () => showInPreview(it); acts.appendChild(b); const e2 = el("button", "cmt-btn primary", "Edit this"); e2.type = "button"; e2.onclick = () => editThis(it); acts.appendChild(e2); }
+      if (!pv) { const g = el("button", "cmt-btn", "Go to"); g.type = "button"; g.onclick = () => goToField(it); acts.appendChild(g); }
+      const ig = el("button", "cmt-btn", "Ignore"); ig.type = "button"; ig.title = "Do not flag this again"; ig.onclick = () => { WC.ignore.add(ignoreKey(it)); store.set("wcIgnore", Array.from(WC.ignore)); scan(); }; acts.appendChild(ig);
+      box.appendChild(acts); list.appendChild(box);
+    });
+    if (items.length > 250) list.appendChild(el("div", "wc-empty", "Showing the first 250 of " + items.length + "."));
+  }
+  function flash(sel) { const it = byId("wcList").querySelector(sel); if (it) { it.scrollIntoView({ block: "nearest" }); it.classList.add("flash"); setTimeout(() => it.classList.remove("flash"), 1500); } }
+  function applyFix(it, r) {
+    const f = it.field; if (!f || f.value !== it.snap) { scan(); return; }
+    f.value = f.value.slice(0, it.s) + r + f.value.slice(it.e);
+    f.dispatchEvent(new Event("input", { bubbles: true })); f.dispatchEvent(new Event("change", { bubbles: true }));
+    WC.online = WC.online.filter(o => o.field !== f);
+    scan();
+  }
+  function fixAll() {
+    let total = 0;
+    for (let pass = 0; pass < 4; pass++) {
+      const by = new Map();
+      scanForm().filter(x => x.field && SAFE_RULES.has(x.rule) && x.repl && x.repl[0] !== undefined).forEach(x => { if (!by.has(x.field)) by.set(x.field, []); by.get(x.field).push(x); });
+      let n = 0;
+      by.forEach((list, f) => {
+        let v = f.value;
+        list.sort((a, b) => b.s - a.s).forEach(x => { if (v.slice(x.s, x.e) === x.bad) { v = v.slice(0, x.s) + x.repl[0] + v.slice(x.e); n++; } });
+        if (v !== f.value) { f.value = v; f.dispatchEvent(new Event("input", { bubbles: true })); f.dispatchEvent(new Event("change", { bubbles: true })); }
+      });
+      total += n;
+      if (!n) break;
+    }
+    scan();
+    byId("wcFoot").textContent = total ? "Fixed " + total + " spacing / punctuation mistake" + (total === 1 ? "" : "s") + "." : "Nothing to fix automatically.";
+  }
+  function goToField(it) {
+    const f = it.field; if (!f) return;
+    f.scrollIntoView({ block: "center", behavior: "smooth" });
+    setTimeout(() => { try { f.focus(); f.setSelectionRange(it.s, Math.max(it.e, it.s)); } catch (e) { /* ignore */ } }, 250);
+  }
+  function showInPreview(it) {
+    if (!it.spans || !it.spans.length) return;
+    it.spans[0].scrollIntoView({ block: "center", behavior: "smooth" });
+    it.spans.forEach(s => { s.classList.add("wc-flash"); setTimeout(() => s.classList.remove("wc-flash"), 1600); });
+  }
+  function editThis(it) {                                // from the preview: back to the form, with the text selected
+    const needle = it.bad, ctx = (it.group ? it.group.text : "").slice(Math.max(0, it.s - 12), it.e + 12);
+    const fields = textFields();
+    let f = fields.find(x => ctx && x.value.replace(/\s+/g, " ").indexOf(ctx.replace(/\s+/g, " ")) >= 0) || fields.find(x => needle && x.value.indexOf(needle) >= 0);
+    if (typeof exitPreview === "function") exitPreview();
+    if (!f) { byId("wcFoot").textContent = "Could not find the exact field - check the form manually."; return; }
+    const at = Math.max(0, f.value.indexOf(needle));
+    setTimeout(() => { f.scrollIntoView({ block: "center" }); try { f.focus(); f.setSelectionRange(at, at + needle.length); } catch (e) { /* ignore */ } }, 300);
+  }
+  let timer = null;
+  function scan() {
+    clearTimeout(timer);
+    const pv = previewOn();
+    WC.items = pv ? scanPreview() : scanForm();
+    if (!pv) { const p = byId("paper"); if (p) clearUnderlines(p); }
+    render();
+    if (byId("wcBtn")) byId("wcBtn").textContent = "\u270D Writing Check" + (WC.items.length ? " (" + WC.items.length + ")" : "");
+  }
+  const later = (ms) => { clearTimeout(timer); timer = setTimeout(scan, ms || 500); };
+
+  /* ---------- online check (LanguageTool) ---------- */
+  async function runOnline() {
+    if (WC.onlineBusy) return;
+    if (!store.get("wcOnlineOk", false)) {
+      if (!confirm("The online check sends the text typed in this form to the free LanguageTool service (api.languagetool.org) to look for spelling and grammar mistakes.\n\nContinue?")) return;
+      store.set("wcOnlineOk", true);
+    }
+    const fields = textFields().filter(f => f.value.trim().length > 3), chunks = [];
+    let cur = { text: "", segs: [] };
+    fields.forEach(f => {
+      if (cur.text.length + f.value.length + 2 > 18000 && cur.segs.length) { chunks.push(cur); cur = { text: "", segs: [] }; }
+      cur.segs.push({ f, s: cur.text.length, e: cur.text.length + f.value.length }); cur.text += f.value + "\n\n";
+    });
+    if (cur.segs.length) chunks.push(cur);
+    if (!chunks.length) { byId("wcFoot").textContent = "There is no text to check yet."; return; }
+    WC.onlineBusy = true; byId("wcOnline").disabled = true;
+    const out = [];
+    try {
+      for (let k = 0; k < chunks.length; k++) {
+        byId("wcFoot").textContent = "Checking online\u2026 (" + (k + 1) + "/" + chunks.length + ")";
+        const ch = chunks[k];
+        const r = await fetch("https://api.languagetool.org/v2/check", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json" }, body: new URLSearchParams({ text: ch.text, language: "en-GB" }) });
+        if (!r.ok) throw new Error("the service answered " + r.status);
+        const j = await r.json();
+        (j.matches || []).forEach(m => {
+          const sg = ch.segs.find(x => m.offset >= x.s && m.offset + m.length <= x.e); if (!sg) return;
+          const s = m.offset - sg.s, e = s + m.length, v = sg.f.value;
+          out.push({ field: sg.f, snap: v, s, e, bad: v.slice(s, e), pre: v.slice(Math.max(0, s - 12), s), post: v.slice(e, e + 12), rule: "lt:" + ((m.rule && m.rule.id) || "x"),
+            msg: m.message || "Possible mistake.", repl: (m.replacements || []).slice(0, 3).map(x => x.value), online: true, where: whereOf(sg.f) });
+        });
+        if (k < chunks.length - 1) await new Promise(res => setTimeout(res, 3300));
+      }
+      WC.online = out;
+      byId("wcFoot").textContent = "Online check finished: " + out.length + " possible mistake" + (out.length === 1 ? "" : "s") + ". Technical words can be hidden with \u201cIgnore\u201d.";
+    } catch (e) {
+      byId("wcFoot").textContent = "Online check failed: " + e.message + ". (It needs an internet connection; the free service also limits how often it can be used.)";
+    } finally { WC.onlineBusy = false; byId("wcOnline").disabled = false; scan(); }
+  }
+
+  /* ---------- wiring ---------- */
+  function openPanel() {
+    const c = byId("cmtPanel"); if (c) { c.classList.remove("open"); document.body.classList.remove("cmt-open"); }
+    byId("wcPanel").classList.add("open"); document.body.classList.add("wc-open"); scan();
+  }
+  function closePanel() { byId("wcPanel").classList.remove("open"); document.body.classList.remove("wc-open"); }
+  function init() {
+    markSpell(document);
+    new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) markSpell(n); }))).observe(byId("form") || document.body, { childList: true, subtree: true });
+    const panel = el("div", "cmt-ui"); panel.id = "wcPanel";
+    panel.innerHTML = "<div class=\"hd\"><h3>Writing check <button type=\"button\" class=\"cmt-btn\" id=\"wcClose\">&times;</button></h3><div class=\"sub\" id=\"wcMode\"></div><div id=\"wcCount\" style=\"font-weight:700;font-size:13px;color:#1e293b;\"></div>" +
+      "<div class=\"ctl\"><button type=\"button\" class=\"cmt-btn\" id=\"wcRescan\">Check again</button><button type=\"button\" class=\"cmt-btn primary\" id=\"wcFixAll\" title=\"Fixes extra spaces, missing spaces and repeated punctuation\">Fix all spacing &amp; punctuation</button>" +
+      "<button type=\"button\" class=\"cmt-btn\" id=\"wcOnline\" title=\"Sends the text of the form to languagetool.org\">Online check</button></div>" +
+      "<div class=\"ctl\"><label><input type=\"checkbox\" id=\"wcUnder\"> Underline problems in the preview</label><button type=\"button\" class=\"cmt-btn\" id=\"wcReset\" style=\"margin-left:auto;\">Reset ignored</button></div></div><div id=\"wcList\"></div><div id=\"wcFoot\"></div>";
+    document.body.appendChild(panel);
+    byId("wcUnder").checked = WC.underline;
+    byId("wcClose").onclick = closePanel; byId("wcRescan").onclick = scan; byId("wcFixAll").onclick = fixAll; byId("wcOnline").onclick = runOnline;
+    byId("wcReset").onclick = () => { WC.ignore.clear(); store.set("wcIgnore", []); scan(); };
+    byId("wcUnder").onchange = ev => { WC.underline = ev.target.checked; store.set("wcUnderline", WC.underline); scan(); };
+    const btn = byId("wcBtn"); if (btn) btn.onclick = () => (byId("wcPanel").classList.contains("open") ? closePanel() : openPanel());
+    document.addEventListener("input", ev => { if (previewOn() || !byId("wcPanel").classList.contains("open")) return; if (ev.target.closest && ev.target.closest("#form")) later(700); }, true);
+    const pv = byId("preview");
+    if (pv) new MutationObserver(() => later(250)).observe(pv, { attributes: true, attributeFilter: ["style"] });
+    const paper = byId("paper");
+    if (paper) {
+      new MutationObserver(() => { if (previewOn()) later(450); }).observe(paper, { childList: true });
+      paper.addEventListener("click", ev => {
+        const sp = ev.target.closest && ev.target.closest("span.wc-bad"); if (!sp) return;
+        openPanel(); const id = sp.getAttribute("data-wc"); const i = WC.items.findIndex(x => String(x.id) === id);
+        if (i >= 0) flash('.wc-item[data-i="' + i + '"]');
+      });
+    }
+    setTimeout(() => { if (previewOn()) scan(); }, 600);
   }
   init();
 })();
