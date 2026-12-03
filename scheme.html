@@ -2442,7 +2442,9 @@ function handleAuthFailure_(result) {
     var last2 = stats.slice(4);
     var cr56 = 0, mk56 = 0, paper56 = 0;
     last2.forEach(function(st){
-      cr56 += st.sums.credits; mk56 += st.sums.totalMarks; paper56 += st.sums.saTh;
+      cr56 += st.sums.credits; mk56 += st.sums.totalMarks;
+      // Theory paper marks = FA-TH Max + SA-TH Max of every theory course; an elective group (same Sr No) is counted once (pageSums does that)
+      paper56 += st.sums.faTh + st.sums.saTh;
     });
 
     var theoryMarks = grand.thTotal;
