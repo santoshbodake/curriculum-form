@@ -3364,6 +3364,9 @@ body.cmt-open #cmtFab { display: none !important; }
     try { await Promise.race([load(), new Promise(r => setTimeout(r, 6000))]); } catch (e) { /* use what we have */ }
   }
   // Marks the comments on the output DOM `root` and returns what was placed.
+  CMT.goto = gotoComment; CMT.openPanel = openPanel;
+  // comments saved for any course (tombstones applied) - used by the summary in View All Filled Curriculum
+  CMT.loadFor = async function (code) { return merge({ comments: [], deleted: {} }, await fetchRemote(code)).comments; };
   CMT.forOutput = async function (root, opts) {
     await refreshForOutput();
     if (!CMT.list.length) return { anchored: [], orphans: [] };
@@ -3864,6 +3867,196 @@ body.wc-open #cmtFab { display: none !important; }
       });
     }
     setTimeout(() => { if (previewOn()) scan(); }, 600);
+  }
+  init();
+})();
+</script>
+
+<style>
+/* ===== Comments summary (View All Filled Curriculum) ===== */
+#cmtSumWrap { display: none; text-align: left; }
+#cmtSumProg:empty { display: none; }
+#cmtSumWrap .tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 14px; }
+#cmtSumWrap .tile { flex: 1; min-width: 130px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px; }
+#cmtSumWrap .tile b { display: block; font-size: 24px; line-height: 1.1; color: #1e293b; }
+#cmtSumWrap .tile span { font-size: 12px; color: #64748b; }
+#cmtSumWrap .tile.open b { color: #b45309; } #cmtSumWrap .tile.done b { color: #15803d; }
+#cmtSumWrap .bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; color: #475569; }
+#cmtSumWrap .bar input[type=text] { flex: 1; min-width: 200px; padding: 8px 10px; }
+#cmtSumWrap .bar select { width: auto; padding: 7px 8px; }
+#cmtSumWrap .bar label { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; font-weight: 500; margin: 0; text-transform: none; letter-spacing: 0; }
+#cmtSumWrap .bar label input { width: auto; padding: 0; margin: 0; box-shadow: none; }
+#cmtSumWrap table { width: 100%; border-collapse: collapse; }
+#cmtSumWrap th { border: 1px solid #cbd5e1; padding: 6px 8px; background: #f1f5f9; text-align: left; font-size: 13px; }
+#cmtSumWrap td { border: 1px solid #e2e8f0; padding: 6px 8px; font-size: 13px; vertical-align: middle; }
+#cmtSumWrap td.num { text-align: center; font-weight: 700; }
+#cmtSumWrap .pill { display: inline-block; min-width: 26px; text-align: center; padding: 1px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+#cmtSumWrap .pill.open { background: #fef3c7; color: #92400e; } #cmtSumWrap .pill.done { background: #dcfce7; color: #166534; } #cmtSumWrap .pill.zero { background: #f1f5f9; color: #94a3b8; }
+#cmtSumWrap tr.detail > td { background: #fafafa; padding: 8px 12px; }
+.csum-item { background: #fff; border: 1px solid #e2e8f0; border-left: 4px solid #f59e0b; border-radius: 8px; padding: 8px 10px; margin: 6px 0; font-size: 12.5px; }
+.csum-item.solved { border-left-color: #22c55e; opacity: .85; }
+.csum-item .top { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; font-size: 11.5px; color: #64748b; }
+.csum-item .top b { color: #1e293b; } .csum-item .quote { margin: 4px 0; padding-left: 8px; border-left: 3px solid #fde68a; color: #64748b; font-style: italic; }
+.csum-item .txt { white-space: pre-wrap; word-break: break-word; margin-bottom: 6px; }
+</style>
+<script>
+/* Comments summary for "View All Filled Curriculum": every course, open / solved counts, and a link to the exact comment. */
+(function () {
+  "use strict";
+  const sum = { rows: [], loading: false, loaded: false, status: "all", q: "", onlyWith: true, order: "open", expanded: {}, shown: false };
+  const byId = id => document.getElementById(id);
+  function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; }
+  const fmt = ts => { try { return new Date(ts).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); } catch (e) { return ""; } };
+  const codeOf = rec => String((rec && rec.d && rec.d.courseCode) || "").trim();
+  const count = (list, st) => list.filter(c => (st === "solved") === (c.status === "solved")).length;
+
+  function setProgress(done, total) { const p = byId("cmtSumProg"); if (p) p.textContent = done < total ? "Loading comments\u2026 " + done + " / " + total + " courses" : ""; }
+  async function loadAll(force) {
+    if (sum.loading || (sum.loaded && !force)) return;
+    if (!window.CMT || typeof CMT.loadFor !== "function") { byId("cmtSumProg").textContent = "The comments module is not available."; return; }
+    sum.loading = true;
+    const recs = (typeof allCurr !== "undefined" ? allCurr : []).map((rec, i) => ({ rec, i, code: codeOf(rec), comments: [], err: "" })).filter(x => x.code);
+    let next = 0, done = 0;
+    setProgress(0, recs.length);
+    const worker = async () => {
+      while (next < recs.length) {
+        const r = recs[next++];
+        try { r.comments = await CMT.loadFor(r.code); } catch (e) { r.err = e.message || "failed"; }
+        setProgress(++done, recs.length);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker(), worker()]);
+    sum.rows = recs; sum.loading = false; sum.loaded = true;
+    setProgress(1, 1); render();
+  }
+
+  function visibleRows() {
+    const q = sum.q.toLowerCase().trim();
+    let rows = sum.rows.filter(r => {
+      const list = sum.status === "all" ? r.comments : r.comments.filter(c => (sum.status === "solved") === (c.status === "solved"));
+      r.view = list;
+      if (sum.onlyWith && !list.length) return false;
+      if (!q) return true;
+      const d = r.rec.d;
+      return [d.courseCode, d.courseTitle, d.programme, d.programmeCode].join(" ").toLowerCase().indexOf(q) >= 0 || list.some(c => (c.text + " " + c.q + " " + c.sec).toLowerCase().indexOf(q) >= 0);
+    });
+    const open = r => count(r.comments, "open"), tot = r => r.comments.length;
+    rows.sort((a, b) => sum.order === "open" ? open(b) - open(a) || tot(b) - tot(a) : sum.order === "total" ? tot(b) - tot(a) : String(a.code).localeCompare(String(b.code)));
+    return rows;
+  }
+  function pill(n, kind) { return el("span", "pill " + (n ? kind : "zero"), String(n)); }
+
+  function render() {
+    const wrap = byId("cmtSumBody"); if (!wrap) return;
+    wrap.textContent = "";
+    const all = sum.rows, withC = all.filter(r => r.comments.length);
+    const total = all.reduce((n, r) => n + r.comments.length, 0), open = all.reduce((n, r) => n + count(r.comments, "open"), 0), done = total - open;
+    const coursesOpen = all.filter(r => count(r.comments, "open") > 0).length;
+    const tiles = el("div", "tiles");
+    [["Courses", all.length, ""], ["With comments", withC.length, ""], ["Total comments", total, ""], ["Open", open, "open"], ["Solved (closed)", done, "done"], ["Courses with open comments", coursesOpen, "open"]]
+      .forEach(t => { const d = el("div", "tile " + t[2]); d.appendChild(el("b", "", String(t[1]))); d.appendChild(el("span", "", t[0])); tiles.appendChild(d); });
+    wrap.appendChild(tiles);
+    const rows = visibleRows();
+    if (!rows.length) { wrap.appendChild(el("p", "hint", sum.loading ? "Loading\u2026" : (total ? "No course matches this filter." : "No comments have been added to any course yet."))); return; }
+    const tb = el("table"), hd = el("tr");
+    ["#", "Course Code", "Course Title", "Programme", "Open", "Solved", "Total", "Actions"].forEach(h => hd.appendChild(el("th", "", h)));
+    const th = el("thead"); th.appendChild(hd); tb.appendChild(th);
+    const body = el("tbody");
+    rows.forEach((r, n) => {
+      const d = r.rec.d, tr = el("tr");
+      tr.appendChild(el("td", "", String(n + 1)));
+      const c1 = el("td"); c1.appendChild(el("b", "", d.courseCode || "")); tr.appendChild(c1);
+      tr.appendChild(el("td", "", d.courseTitle || ""));
+      tr.appendChild(el("td", "", d.programme || ""));
+      const o = el("td", "num"); o.appendChild(pill(count(r.comments, "open"), "open")); tr.appendChild(o);
+      const s = el("td", "num"); s.appendChild(pill(count(r.comments, "solved"), "done")); tr.appendChild(s);
+      tr.appendChild(el("td", "num", String(r.comments.length)));
+      const a = el("td"); a.style.whiteSpace = "nowrap";
+      if (r.comments.length) {
+        const t = el("button", "secondary", sum.expanded[r.code] ? "Hide comments" : "Show comments"); t.type = "button";
+        t.onclick = () => { sum.expanded[r.code] = !sum.expanded[r.code]; render(); }; a.appendChild(t); a.appendChild(document.createTextNode(" "));
+      }
+      const pv = el("button", "green", "Preview"); pv.type = "button"; pv.onclick = () => { viewRecord(r.i, "preview"); }; a.appendChild(pv);
+      if (r.err) a.appendChild(el("span", "hint", "  (comments not loaded: " + r.err + ")"));
+      tr.appendChild(a); body.appendChild(tr);
+      if (sum.expanded[r.code]) {
+        const dt = el("tr", "detail"), td = el("td"); td.colSpan = 8;
+        r.view.slice().sort((x, y) => (x.status === "solved") - (y.status === "solved") || (x.at || 0) - (y.at || 0)).forEach(c => {
+          const it = el("div", "csum-item" + (c.status === "solved" ? " solved" : ""));
+          const top = el("div", "top"); top.appendChild(el("b", "", c.by || "")); top.appendChild(el("span", "", fmt(c.at)));
+          top.appendChild(el("span", "", c.status === "solved" ? "\u2705 Solved" + (c.solvedBy ? " by " + c.solvedBy : "") + (c.solvedAt ? " \u00b7 " + fmt(c.solvedAt) : "") : "\uD83D\uDFE1 Open"));
+          if (c.sec) top.appendChild(el("span", "", "\u00a7 " + c.sec));
+          it.appendChild(top);
+          if (c.q) it.appendChild(el("div", "quote", "\u201c" + (c.q.length < c.len || c.q.length > 160 ? c.q.slice(0, 160) + "\u2026" : c.q) + "\u201d"));
+          it.appendChild(el("div", "txt", c.text));
+          const g = el("button", "secondary", "Go to commented section"); g.type = "button"; g.onclick = () => goTo(r, c.id); it.appendChild(g);
+          td.appendChild(it);
+        });
+        dt.appendChild(td); body.appendChild(dt);
+      }
+    });
+    tb.appendChild(body); wrap.appendChild(tb);
+  }
+
+  // open the course in the preview and scroll to the exact comment
+  function goTo(r, cid) {
+    viewRecord(r.i, "preview");
+    let tries = 0;
+    const t = setInterval(() => {
+      tries++;
+      const pv = byId("preview");
+      if (window.CMT && pv && pv.style.display === "block" && CMT.numbered && CMT.numbered.some(x => x.c.id === cid)) {
+        clearInterval(t); CMT.openPanel(cid); setTimeout(() => CMT.goto(cid), 250);
+      } else if (tries > 80) clearInterval(t);
+    }, 150);
+  }
+
+  function csv() {
+    const q = v => '"' + String(v === undefined || v === null ? "" : v).replace(/"/g, '""') + '"';
+    const lines = [["Course Code", "Course Title", "Programme", "Section", "Status", "Commented text", "Comment", "By", "Date", "Solved by", "Solved on"].map(q).join(",")];
+    sum.rows.forEach(r => r.comments.forEach(c => lines.push([r.code, r.rec.d.courseTitle, r.rec.d.programme, c.sec, c.status === "solved" ? "Solved" : "Open", c.q, c.text, c.by, fmt(c.at), c.solvedBy, c.solvedAt ? fmt(c.solvedAt) : ""].map(q).join(","))));
+    const blob = new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "comments_summary_" + new Date().toISOString().slice(0, 10) + ".csv"; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  function show(on) {
+    sum.shown = on;
+    byId("cmtSumWrap").style.display = on ? "block" : "none";
+    byId("allCurrList").style.display = on ? "none" : "";
+    byId("cmtSumBtn").textContent = on ? "\uD83D\uDCCB Back to course list" : "\uD83D\uDCAC Comments summary";
+    const bar = byId("allCurrCount").parentNode, srch = bar.querySelector("input[type=text]");   // the course-list search is not needed while the summary is shown
+    if (srch) srch.style.display = on ? "none" : "";
+    byId("allCurrCount").style.display = on ? "none" : "";
+    if (on) loadAll(false);
+  }
+  function init() {
+    const bar = byId("allCurrCount") && byId("allCurrCount").parentNode, list = byId("allCurrList");
+    if (!bar || !list) return;
+    const btn = el("button", "secondary", "\uD83D\uDCAC Comments summary"); btn.type = "button"; btn.id = "cmtSumBtn";
+    btn.onclick = ev => { ev.stopPropagation(); show(!sum.shown); };
+    bar.insertBefore(btn, byId("allCurrCount"));
+    const wrap = el("div"); wrap.id = "cmtSumWrap";
+    wrap.innerHTML = "<div class=\"bar\"><input type=\"text\" id=\"cmtSumQ\" placeholder=\"Search course, programme, section or comment text...\">" +
+      "<select id=\"cmtSumStatus\"><option value=\"all\">All comments</option><option value=\"open\">Open only</option><option value=\"solved\">Solved only</option></select>" +
+      "<select id=\"cmtSumOrder\"><option value=\"open\">Most open first</option><option value=\"total\">Most comments first</option><option value=\"code\">Course code</option></select>" +
+      "<label><input type=\"checkbox\" id=\"cmtSumOnly\" checked> Only courses with comments</label>" +
+      "<button type=\"button\" class=\"secondary\" id=\"cmtSumRefresh\">Refresh comments</button><button type=\"button\" class=\"secondary\" id=\"cmtSumCsv\">Download CSV</button>" +
+      "<span id=\"cmtSumProg\" class=\"hint\"></span></div><div id=\"cmtSumBody\"></div>";
+    list.parentNode.insertBefore(wrap, list);
+    byId("cmtSumQ").oninput = ev => { ev.stopPropagation(); sum.q = ev.target.value; render(); };
+    byId("cmtSumStatus").onchange = ev => { sum.status = ev.target.value; render(); };
+    byId("cmtSumOrder").onchange = ev => { sum.order = ev.target.value; render(); };
+    byId("cmtSumOnly").onchange = ev => { sum.onlyWith = ev.target.checked; render(); };
+    byId("cmtSumRefresh").onclick = () => { sum.loaded = false; loadAll(true); };
+    byId("cmtSumCsv").onclick = csv;
+    // when the course list is reloaded the comment counts must be re-read as well
+    const orig = window.loadAllCurriculum;
+    if (typeof orig === "function") window.loadAllCurriculum = async function () {
+      const r = await orig.apply(this, arguments);
+      sum.loaded = false; if (sum.shown) loadAll(true);
+      return r;
+    };
   }
   init();
 })();
