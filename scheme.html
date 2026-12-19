@@ -3238,9 +3238,9 @@ function handleAuthFailure_(result) {
   });
 
   /* A code typed by hand into the New Code column. */
-  function regSetCode_(e, raw){
+  function regSetCode_(e, raw, fromExisting){
     var v = String(raw || "").replace(/\D/g, "");
-    function fail(msg){ regRender_(); regStatus_(msg, true); }
+    function fail(msg){ regRender_(); regStatus_((fromExisting ? "The existing code " + raw + " cannot be used as the new code: " : "") + msg, true); }
     if (v === ""){
       var had = !!e.code;
       if (had){ e.code = ""; regDirty = true; }
@@ -3258,7 +3258,7 @@ function handleAuthFailure_(result) {
     e.code = v; regDirty = true;
     regRender_();
     if (clash) regStatus_("\u26a0 Code " + v + " is also used by \u201c" + clash.title + "\u201d \u2014 both are highlighted in red. Give one of them a different code.", true);
-    else regStatus_("Code " + v + " set for \u201c" + e.title + "\u201d. Click \u201cSave Register Online\u201d to keep it.");
+    else regStatus_((fromExisting ? "Existing code " : "Code ") + v + " set as the new code for \u201c" + e.title + "\u201d. Click \u201cSave Register Online\u201d to keep it.");
   }
 
   /* PDF: opens a print view of the courses currently shown; choose "Save as PDF" as the destination. */
@@ -3301,6 +3301,30 @@ function handleAuthFailure_(result) {
 
   /* Columns that computeCourse() recalculates are not stored in the register's row copy. */
   var REG_DERIVED = ["srNo","thTotal","thMin","faPrMin","saPrMin","slaMin","totalMarks"];
+  // Column names used when reporting which scheme data differs between programmes
+  var REG_DIFF_LABELS = { title:"Name in scheme", abbr:"Abbreviation", code:"Existing code", type:"Type", iks:"IKS Hrs", cl:"CL", tl:"TL", ll:"LL", selfLearning:"Self Learning", notional:"Notional Hrs",
+    credits:"Credits", paperDuration:"Paper Duration", faTh:"FA-TH Max", saTh:"SA-TH Max", faPrMax:"FA-PR Max", saPrMax:"SA-PR Max", slaMax:"SLA Max" };
+  // For a course used in several programmes: every column whose value is not the same in all of them,
+  // with the programmes grouped by the value they hold.  Programmes without any scheme data are listed separately.
+  function regDiffs_(e, progs){
+    var rows = {}, noData = [], have = [];
+    progs.forEach(function(pc){
+      var r = regRowNorm_(regPickRow_(e.usages, pc));
+      if (r){ rows[pc] = r; have.push(pc); } else noData.push(pc);
+    });
+    var out = [];
+    FIELDS.forEach(function(f){
+      if (REG_DERIVED.indexOf(f) !== -1) return;
+      var groups = {}, order = [];
+      have.forEach(function(pc){
+        var v = rows[pc][f] === undefined ? "" : rows[pc][f];
+        if (!groups[v]){ groups[v] = []; order.push(v); }
+        groups[v].push(pc);
+      });
+      if (order.length > 1) out.push({ label: REG_DIFF_LABELS[f] || f, groups: order.map(function(v){ return { value: v, progs: groups[v] }; }) });
+    });
+    return { diffs: out, noData: noData };
+  }
   function regCompactRow_(data){
     var out = {};
     // every column is stored - blank cells are recorded as "" so a blank in the scheme is a blank in the register
@@ -3727,8 +3751,26 @@ function handleAuthFailure_(result) {
           regStatus_("Scheme data of \u201c" + e.title + "\u201d now taken from " + (e.srcProg || "the most completely filled programme") + ". Click \u201cSave Register Online\u201d to keep it.");
         });
         sw.appendChild(sp);
-        if (differs){ var wd = document.createElement("span"); wd.textContent = " \u26a0 differs"; wd.style.color = "#b45309"; sw.appendChild(wd); }
         c[3].appendChild(sw);
+        if (differs){
+          var dd = regDiffs_(e, progs);
+          var det = document.createElement("details"); det.style.cssText = "margin-top:3px;font-size:11px;color:#92400e;";
+          if (dd.diffs.length && dd.diffs.length <= 3) det.open = true;
+          var sm = document.createElement("summary"); sm.style.cssText = "cursor:pointer;color:#b45309;font-weight:600;";
+          var nm2 = dd.diffs.map(function(x){ return x.label; });
+          sm.textContent = "\u26a0 Differs" + (nm2.length ? " in: " + nm2.slice(0, 6).join(", ") + (nm2.length > 6 ? " (+" + (nm2.length - 6) + " more)" : "") : (dd.noData.length ? ": no scheme data in " + dd.noData.join(", ") : ""));
+          det.appendChild(sm);
+          var box = document.createElement("div"); box.style.cssText = "max-height:150px;overflow:auto;margin-top:2px;line-height:1.45;";
+          dd.diffs.forEach(function(x){
+            var ln = document.createElement("div");
+            var b = document.createElement("b"); b.textContent = x.label; ln.appendChild(b);
+            ln.appendChild(document.createTextNode(" \u2014 " + x.groups.map(function(g){ return g.progs.join(", ") + " = " + (g.value === "" ? "(blank)" : g.value); }).join("  \u00b7  ")));
+            box.appendChild(ln);
+          });
+          if (dd.noData.length){ var nd = document.createElement("div"); nd.textContent = "No scheme data stored for: " + dd.noData.join(", "); box.appendChild(nd); }
+          det.appendChild(box);
+          c[3].appendChild(det);
+        }
       }
       c[4].textContent = regExistCodes_(e) || DASH;
       c[4].className += " rg-mono";
@@ -3798,6 +3840,22 @@ function handleAuthFailure_(result) {
       ci.addEventListener("change", function(){ regSetCode_(e, ci.value); });
       ci.addEventListener("keydown", function(ev){ if (ev.key === "Enter") ci.blur(); });
       c[9].appendChild(ci);
+      // option: take the code from the "Existing code(s)" column instead of typing / generating one
+      var exMap = {};
+      (e.usages || []).forEach(function(u){ var xc = String(u.code || "").trim(); if (!xc) return; (exMap[xc] = exMap[xc] || []).push(u.progCode); });
+      var exCodes = Object.keys(exMap).filter(function(xc){ return xc !== e.code; });
+      if (exCodes.length === 1){
+        var ub = document.createElement("button"); ub.type = "button"; ub.className = "btn btn-outline btn-compact rg-mini"; ub.textContent = "\u21e6 Use existing";
+        ub.title = "Use the existing code " + exCodes[0] + " (" + regUniq_(exMap[exCodes[0]]).join(", ") + ") as the new code";
+        ub.addEventListener("click", function(){ regSetCode_(e, exCodes[0], true); });
+        c[9].appendChild(document.createElement("br")); c[9].appendChild(ub);
+      } else if (exCodes.length > 1){
+        var us = document.createElement("select"); us.style.cssText = "margin-top:3px;padding:2px;font-size:11px;border:1px solid #cbd5e1;border-radius:5px;max-width:150px;";
+        us.title = "Use one of the existing codes as the new code";
+        us.innerHTML = '<option value="">\u21e6 Use existing\u2026</option>' + exCodes.map(function(xc){ return '<option value="' + xc + '">' + xc + " (" + regUniq_(exMap[xc]).join(", ") + ")</option>"; }).join("");
+        us.addEventListener("change", function(){ if (us.value) regSetCode_(e, us.value, true); });
+        c[9].appendChild(document.createElement("br")); c[9].appendChild(us);
+      }
       if (isDupCode){ var dtag = document.createElement("span"); dtag.className = "rg-duptag"; dtag.textContent = "\u26a0 duplicate"; c[9].appendChild(dtag); }
 
       var nData = e.row ? regRowCount_(e.row) : 0;
