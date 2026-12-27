@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Autonomy 2026 — Curriculum Download</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; padding: 40px 16px; color: #1e293b;
+    font-family: 'Inter', system-ui, sans-serif;
+    background: linear-gradient(135deg, #4c1d95 0%, #7c3aed 45%, #c026d3 100%) fixed; }
+  main { max-width: 860px; margin: 0 auto; background: #fff; border-radius: 22px; padding: 32px 28px;
+    box-shadow: 0 30px 60px rgba(46,16,101,.35); }
+  a.back { font-size: 13px; color: #7c3aed; text-decoration: none; }
+  .college { font-size: 13px; font-weight: 600; color: #7c3aed; margin: 20px 0 4px; }
+  h1 { font-size: 24px; margin: 0 0 20px; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  button { font: 600 13px 'Inter', sans-serif; border: 0; border-radius: 999px; padding: 10px 18px;
+    cursor: pointer; background: #f1f2f6; color: #1e293b; }
+  button[aria-selected="true"] { background: #7c3aed; color: #fff; }
+  input { width: 100%; border: 0; border-radius: 999px; background: #f1f2f6; padding: 13px 20px; font: 14px 'Inter', sans-serif; }
+  :focus-visible { outline: 3px solid #22c55e; outline-offset: 2px; }
+  ul { list-style: none; margin: 14px 0 0; padding: 0; }
+  li { display: flex; align-items: center; gap: 14px; padding: 13px 4px; border-bottom: 1px solid #e9eaf1; font-size: 14px; }
+  .code { flex: 0 0 64px; font-weight: 700; }
+  .title { flex: 1; min-width: 0; }
+  .dl { text-decoration: none; background: #15803d; color: #fff; border-radius: 999px; padding: 8px 16px; font-size: 12px; font-weight: 700; }
+  .pending { font-size: 12px; color: #64748b; }
+  #status { margin: 18px 0 0; font-size: 13px; color: #64748b; text-align: center; }
+  #retry { display: none; margin: 10px auto 0; }
+  @media (max-width: 520px) { main { padding: 24px 16px; } li { flex-wrap: wrap; } .title { flex-basis: calc(100% - 80px); } .dl, .pending { margin-left: 78px; } }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="index.html">&larr; Back to login</a>
+  <p class="college">Sharad Institute of Technology, Polytechnic, Yadrav</p>
+  <h1>Curriculum Download</h1>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tab-structures" aria-selected="true">Curriculum Structure</button>
+    <button role="tab" id="tab-courses" aria-selected="false">Course Curriculum</button>
+  </div>
+  <input type="search" id="search" placeholder="Search by code or name" aria-label="Search by code or name">
+  <ul id="list"></ul>
+  <p id="status" role="status"></p>
+  <button id="retry">Try again</button>
+</main>
+<script>
+// Paste your deployed web app URL (ends in /exec) here
+const API_URL = https://script.google.com/macros/s/AKfycbzCg9KWVE9Ngg8id11WBBQp8kl0xt1Zl788Hhcq_qp3jcF2kJzXsXLHPqlMR2y6tlA9UQ/exec;
+
+let data = null, tab = 'structures';
+const $ = id => document.getElementById(id);
+
+function render() {
+  if (!data) return;
+  const q = $('search').value.trim().toLowerCase();
+  const rows = data[tab].filter(r => (r.code + ' ' + r.title).toLowerCase().includes(q));
+  $('list').replaceChildren(...rows.map(r => {
+    const li = document.createElement('li');
+    const add = (tag, cls, text) => {
+      const el = document.createElement(tag);
+      el.className = cls; el.textContent = text; li.appendChild(el); return el;
+    };
+    add('span', 'code', r.code);
+    add('span', 'title', r.title);
+    if (r.fileId) {
+      const a = add('a', 'dl', 'Download');
+      a.href = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(r.fileId);
+      a.target = '_blank'; a.rel = 'noopener';
+    } else add('span', 'pending', 'Not yet uploaded');
+    return li;
+  }));
+  $('status').textContent = rows.length ? '' : (q ? 'No match. Try another code or name.' : 'No entries found in the sheet.');
+}
+
+async function load() {
+  $('status').textContent = 'Loading curriculum list...';
+  $('retry').style.display = 'none';
+  try {
+    const res = await fetch(API_URL);
+    const json = await res.json();
+    if (json.error) throw new Error(json.error);
+    data = json;
+    render();
+  } catch (e) {
+    $('status').textContent = 'The list could not be loaded. Check your connection and try again.';
+    $('retry').style.display = 'block';
+    console.error(e);
+  }
+}
+
+['structures', 'courses'].forEach(name => $('tab-' + name).onclick = () => {
+  tab = name;
+  ['structures', 'courses'].forEach(n => $('tab-' + n).setAttribute('aria-selected', n === name));
+  render();
+});
+$('search').oninput = render;
+$('retry').onclick = load;
+load();
+</script>
+</body>
+</html>
