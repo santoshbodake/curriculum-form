@@ -652,12 +652,13 @@ textarea { min-height: 90px; resize: vertical; line-height: 1.6; }
  @page { size: A4; margin: 15mm; @bottom-left { content: "Page " counter(page) " / " counter(pages); font-family: "Times New Roman", Times, serif; font-size: 12pt; font-weight: bold; vertical-align: top; padding-top: 3mm; } }
 }
 
-/* ===== PDF / print: single line spacing, table rows kept whole across pages ===== */
+/* CO table: keep the "CO" column just wide enough for one line */
+.paper table.co-table th:first-child,
+.paper table.co-table td:first-child { width: 1%; white-space: nowrap !important; word-break: normal !important; overflow-wrap: normal !important; }
+
+/* PDF / print output: single line spacing */
 @media print {
-  .preview, .preview * { line-height: 1 !important; }
-  .paper table tr { page-break-inside: avoid !important; break-inside: avoid !important; }
-  .paper thead { display: table-header-group; }
-  .paper h2, .paper h3 { page-break-after: avoid; break-after: avoid; }
+  #paper, #paper *, .msbte-page-header, .msbte-page-header *, .msbte-page-footer, .msbte-page-footer *, #cmtPrint, #cmtPrint * { line-height: 1 !important; }
 }
 
 /* ===== Global Loading Overlay (modern spinner) ===== */
@@ -1840,10 +1841,10 @@ function loadData(d){
 
 function clearAll(){if(confirm('Clear all entered data?'))location.reload()}
 
-function tableFrom(id, heads, fn) {
+function tableFrom(id, heads, fn, cls = '') {
     let rows = [...document.querySelectorAll('#' + id + ' tbody tr')];
     if (!rows.length) return '';
-    return `<table border="1" cellspacing="0" cellpadding="5" width="100%" style="border-collapse:collapse; margin-bottom:10px; width:100%; font-family: Times New Roman; font-size: 12pt;">
+    return `<table border="1" cellspacing="0" cellpadding="5" width="100%" class="${cls}" style="border-collapse:collapse; margin-bottom:10px; width:100%; font-family: Times New Roman; font-size: 12pt;">
         <thead><tr>${heads.map(h => `<th style="border:0.5pt solid #000; padding:5px; text-align:center; font-family: Times New Roman; font-size: 12pt;"><span style="font-family: Times New Roman; font-size: 12pt;"><b>${h}</b></span></th>`).join('')}</tr></thead>
         <tbody>${rows.map(fn).join('')}</tbody>
     </table>`;
@@ -1909,7 +1910,7 @@ function buildPaperHTML(d, opts) {
 
     p += `<h2 style="font-family: Times New Roman; font-size: 12pt; border-bottom:0.5pt solid #000; padding-bottom:3px; margin-top:18px;">III. COURSE LEVEL LEARNING OUTCOMES (COs)</h2>`;
     p += `<p style="font-family: Times New Roman; font-size: 12pt;"><i><span style="font-family: Times New Roman; font-size: 12pt;">Students will be able to achieve & demonstrate the following COs on completion of course based learning</span></i></p>`;
-    p += tableFrom('coTable', ['CO', 'Course Outcome'], r => `<tr>${td(r.cells[0].textContent, 'center')}${td(esc(r.cells[1].querySelector('textarea').value))}</tr>`);
+    p += tableFrom('coTable', ['CO', 'Course Outcome'], r => `<tr>${td(r.cells[0].textContent, 'center')}${td(esc(r.cells[1].querySelector('textarea').value))}</tr>`, 'co-table');
 
     p += `<h2 style="font-family: Times New Roman; font-size: 12pt; border-bottom:0.5pt solid #000; padding-bottom:3px; margin-top:18px;">IV. TEACHING-LEARNING & ASSESSMENT SCHEME</h2>`;
     const schemeColWidths = [6,20,5,6,3,3,3,4,4,4,5,4,4,3,3,3,3,3,3,3,3,5];
