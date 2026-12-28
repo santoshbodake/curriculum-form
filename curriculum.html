@@ -23,13 +23,13 @@
   :focus-visible { outline: 3px solid #22c55e; outline-offset: 2px; }
   ul { list-style: none; margin: 14px 0 0; padding: 0; }
   li { display: flex; align-items: center; gap: 14px; padding: 13px 4px; border-bottom: 1px solid #e9eaf1; font-size: 14px; }
+  .sr { flex: 0 0 28px; color: #64748b; }
   .code { flex: 0 0 64px; font-weight: 700; }
   .title { flex: 1; min-width: 0; }
   .dl { text-decoration: none; background: #15803d; color: #fff; border-radius: 999px; padding: 8px 16px; font-size: 12px; font-weight: 700; }
   .pending { font-size: 12px; color: #64748b; }
   #status { margin: 18px 0 0; font-size: 13px; color: #64748b; text-align: center; }
-  #retry { display: none; margin: 10px auto 0; }
-  @media (max-width: 520px) { main { padding: 24px 16px; } li { flex-wrap: wrap; } .title { flex-basis: calc(100% - 80px); } .dl, .pending { margin-left: 78px; } }
+  @media (max-width: 520px) { main { padding: 24px 16px; } li { flex-wrap: wrap; } .title { flex-basis: calc(100% - 130px); } .dl, .pending { margin-left: 120px; } }
 </style>
 </head>
 <body>
@@ -44,51 +44,91 @@
   <input type="search" id="search" placeholder="Search by code or name" aria-label="Search by code or name">
   <ul id="list"></ul>
   <p id="status" role="status"></p>
-  <button id="retry">Try again</button>
 </main>
 <script>
-// Paste your deployed web app URL (ends in /exec) here
-const API_URL = "https://script.google.com/macros/s/AKfycbzCg9KWVE9Ngg8id11WBBQp8kl0xt1Zl788Hhcq_qp3jcF2kJzXsXLHPqlMR2y6tlA9UQ/exec";
+// Each row: [Sr. No., code, title, Drive link]
+// Paste the file's Drive share link between the last quotes of its row.
+const data = {
+  structures: [
+    [1, "AN", "Artificial Intelligence and Machine Learning", ''],
+    [2, "AO", "Automation and Robotics", ''],
+    [3, "CE", "Civil Engineering", ''],
+    [4, "CO", "Computer Engineering", ''],
+    [5, "IH", "Computer Science and Information Technology", ''],
+    [6, "EE", "Electrical Engineering", ''],
+    [7, "TE", "Electronics and Computer Engineering", ''],
+    [8, "ME", "Mechanical Engineering", ''],
+    [9, "MK", "Mechatronics", '']
+  ],
+  courses: [
+    [1, "271001", "ENGINEERING CHEMISTRY", ''],
+    [2, "271002", "ENGINEERING PHYSICS", ''],
+    [3, "271003", "ENGINEERING GRAPHICS", ''],
+    [4, "271004", "FUNDAMENTALS OF ICT", ''],
+    [5, "271005", "BASIC MATHEMATICS", ''],
+    [6, "271006", "COMMUNICATION SKILLS (ENGLISH)", ''],
+    [7, "271007", "ESSENCE OF INDIAN CONSTITUTION", ''],
+    [8, "271008", "SOCIAL AND LIFE SKILLS", ''],
+    [9, "271009", "YOGA AND MEDITATION", ''],
+    [10, "271301", "CIVIL ENGINEERING WORKSHOP", ''],
+    [11, "271401", "ENGINEERING WORKSHOP PRACTICE(COMPUTER GROUP)", ''],
+    [12, "271601", "ELECTRICAL ENGINEERING WORKSHOP", ''],
+    [13, "271701", "ELECTRONICS ENGINEERING WORKSHOP", ''],
+    [14, "271801", "MECHANICAL ENGINEERING WORKSHOP", ''],
+    [15, "271901", "MECHATRONICS ENGINEERING WORKSHOP", ''],
+    [16, "272001", "PROFESSIONAL COMMUNICATION", ''],
+    [17, "272002", "APPLIED MATHEMATICS", ''],
+    [18, "272003", "ENVIRONMENTAL EDUCATION AND SUSTAINABILITY", ''],
+    [19, "272004", "EXIT-INTERNSHIP01", ''],
+    [20, "272101", "PROGRAMMING IN C", ''],
+    [21, "272201", "BASICS OF ELECTRICAL ENGINEERING", ''],
+    [22, "272202", "BASIC C PROGRAMMING", ''],
+    [23, "272301", "BUILDING MATERIAL AND CONSTRUCTION", ''],
+    [24, "272302", "ENGINEERING MECHANICS", ''],
+    [25, "272303", "BASIC SURVEYING", ''],
+    [26, "272401", "WEBPAGE DESIGNING", ''],
+    [27, "272601", "ELEMENTS OF ELECTRONICS", ''],
+    [28, "272602", "FUNDAMENTAL OF ELECTRICAL ENGINEERING", ''],
+    [29, "272603", "BASIC MECHANICAL ENGINEERING", ''],
+    [30, "272604", "BASICS OF ELECTRICAL & ELECTRONICS ENGINEERING", ''],
+    [31, "272701", "BASIC ELECTRONICS", ''],
+    [32, "272702", "BASIC ELECTRICAL ENGINEERING", ''],
+    [33, "272801", "ENGINEERING DRAWING", ''],
+    [34, "272802", "FUNDAMENTALS OF ELECTRICAL & ELECTRONICS ENGINEERING", ''],
+    [35, "272901", "MANUFACTURING TECHNOLOGY", ''],
+    [36, "272903", "FUNDAMENTALS OF C PROGRAMMING", ''],
+    [37, "272904", "FUNDAMENTALS OF PYTHON PROGRAMMING", '']
+  ]
+};
 
-let data = null, tab = 'structures';
+let tab = 'structures';
 const $ = id => document.getElementById(id);
 
+function downloadUrl(link) {
+  const m = link.match(/\/d\/([\w-]+)|[?&]id=([\w-]+)/);
+  return m ? 'https://drive.google.com/uc?export=download&id=' + (m[1] || m[2]) : link;
+}
+
 function render() {
-  if (!data) return;
   const q = $('search').value.trim().toLowerCase();
-  const rows = data[tab].filter(r => (r.code + ' ' + r.title).toLowerCase().includes(q));
-  $('list').replaceChildren(...rows.map(r => {
+  const rows = data[tab].filter(([, code, title]) => (code + ' ' + title).toLowerCase().includes(q));
+  $('list').replaceChildren(...rows.map(([sr, code, title, link]) => {
     const li = document.createElement('li');
     const add = (tag, cls, text) => {
       const el = document.createElement(tag);
       el.className = cls; el.textContent = text; li.appendChild(el); return el;
     };
-    add('span', 'code', r.code);
-    add('span', 'title', r.title);
-    if (r.fileId) {
+    add('span', 'sr', sr + '.');
+    add('span', 'code', code);
+    add('span', 'title', title);
+    if (link.trim()) {
       const a = add('a', 'dl', 'Download');
-      a.href = 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(r.fileId);
+      a.href = downloadUrl(link.trim());
       a.target = '_blank'; a.rel = 'noopener';
     } else add('span', 'pending', 'Not yet uploaded');
     return li;
   }));
-  $('status').textContent = rows.length ? '' : (q ? 'No match. Try another code or name.' : 'No entries found in the sheet.');
-}
-
-async function load() {
-  $('status').textContent = 'Loading curriculum list...';
-  $('retry').style.display = 'none';
-  try {
-    const res = await fetch(API_URL);
-    const json = await res.json();
-    if (json.error) throw new Error(json.error);
-    data = json;
-    render();
-  } catch (e) {
-    $('status').textContent = 'The list could not be loaded. Check your connection and try again.';
-    $('retry').style.display = 'block';
-    console.error(e);
-  }
+  $('status').textContent = rows.length ? '' : 'No match. Try another code or name.';
 }
 
 ['structures', 'courses'].forEach(name => $('tab-' + name).onclick = () => {
@@ -97,8 +137,7 @@ async function load() {
   render();
 });
 $('search').oninput = render;
-$('retry').onclick = load;
-load();
+render();
 </script>
 </body>
 </html>
