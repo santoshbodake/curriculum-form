@@ -47,7 +47,8 @@
 </main>
 <script>
 // Each row: [Sr. No., code, title, Drive link]
-// Paste the file's Drive share link between the last quotes of its row.
+// Links come from Drive automatically (file name = code.pdf).
+// A link typed between the last quotes of a row overrides Drive.
 const data = {
   structures: [
     [1, "AN", "Artificial Intelligence and Machine Learning", ''],
@@ -101,7 +102,10 @@ const data = {
   ]
 };
 
+const API_URL = "https://script.google.com/macros/s/AKfycbzCg9KWVE9Ngg8id11WBBQp8kl0xt1Zl788Hhcq_qp3jcF2kJzXsXLHPqlMR2y6tlA9UQ/exec";
+
 let tab = 'structures';
+let files = null, failed = false;
 const $ = id => document.getElementById(id);
 
 function downloadUrl(link) {
@@ -121,14 +125,17 @@ function render() {
     add('span', 'sr', sr + '.');
     add('span', 'code', code);
     add('span', 'title', title);
-    if (link.trim()) {
+    const id = files && files[tab][code.toUpperCase()];
+    const url = link.trim() ? downloadUrl(link.trim()) : id ? 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id) : '';
+    if (url) {
       const a = add('a', 'dl', 'Download');
-      a.href = downloadUrl(link.trim());
+      a.href = url;
       a.target = '_blank'; a.rel = 'noopener';
-    } else add('span', 'pending', 'Not yet uploaded');
+    } else add('span', 'pending', files ? 'Not yet uploaded' : failed ? 'Link unavailable' : 'Checking...');
     return li;
   }));
-  $('status').textContent = rows.length ? '' : 'No match. Try another code or name.';
+  $('status').textContent = !rows.length ? 'No match. Try another code or name.'
+    : failed ? 'Download links could not be loaded. Refresh the page to try again.' : '';
 }
 
 ['structures', 'courses'].forEach(name => $('tab-' + name).onclick = () => {
@@ -137,7 +144,20 @@ function render() {
   render();
 });
 $('search').oninput = render;
+
+async function loadLinks() {
+  for (let attempt = 0; attempt < 2 && !files; attempt++) {
+    try {
+      const json = await (await fetch(API_URL)).json();
+      if (!json.courses || !json.structures || Array.isArray(json.courses)) throw new Error(json.error || 'Old script version');
+      files = json;
+    } catch (e) { console.error(e); }
+  }
+  failed = !files;
+  render();
+}
 render();
+loadLinks();
 </script>
 </body>
 </html>
