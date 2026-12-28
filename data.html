@@ -652,6 +652,14 @@ textarea { min-height: 90px; resize: vertical; line-height: 1.6; }
  @page { size: A4; margin: 15mm; @bottom-left { content: "Page " counter(page) " / " counter(pages); font-family: "Times New Roman", Times, serif; font-size: 12pt; font-weight: bold; vertical-align: top; padding-top: 3mm; } }
 }
 
+/* ===== PDF / print: single line spacing, table rows kept whole across pages ===== */
+@media print {
+  .preview, .preview * { line-height: 1 !important; }
+  .paper table tr { page-break-inside: avoid !important; break-inside: avoid !important; }
+  .paper thead { display: table-header-group; }
+  .paper h2, .paper h3 { page-break-after: avoid; break-after: avoid; }
+}
+
 /* ===== Global Loading Overlay (modern spinner) ===== */
 .gl-overlay {
   position: fixed; inset: 0; z-index: 9999;
