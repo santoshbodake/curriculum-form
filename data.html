@@ -812,11 +812,16 @@ body.viewer-mode header, body.viewer-mode .container { margin-left: 0 !important
 
 <span id="onlineStatus" class="hint" style="display:none;"></span>
 
+<label id="ppAdminWrap" style="display:none; align-items:center; gap:6px; margin:0; font-size:13px; cursor:pointer;">
+<input type="checkbox" id="ppHideToggle" style="width:auto; margin:0;" disabled>
+Hide Print / PDF button for all users
+</label>
+
 <div class="menu-btn-wrap">
 <button class="green" onclick="toggleMenu(event,'previewMenu')">Preview &#9662;</button>
 <div class="menu-dropdown" id="previewMenu">
 <button type="button" onclick="closeMenus();showPreview()">Preview</button>
-<button type="button" onclick="closeMenus();doPrint()">Print / Save PDF</button>
+<button type="button" class="pp-btn" onclick="closeMenus();doPrint()">Print / Save PDF</button>
 <button type="button" onclick="closeMenus();saveWord()">Save as Word</button>
 </div>
 </div>
@@ -825,7 +830,7 @@ body.viewer-mode header, body.viewer-mode .container { margin-left: 0 !important
 
 <button class="red" onclick="clearAll()">Clear</button>
 
-<span class="hint" id="printHint" style="display:none">Tip: in the Print dialog, enable "Headers and footers" to also get the date/time stamp and automatic "Page X of Y" numbering on every sheet, exactly like the original MSBTE document.</span>
+<span class="hint pp-btn" id="printHint" style="display:none">Tip: in the Print dialog, enable "Headers and footers" to also get the date/time stamp and automatic "Page X of Y" numbering on every sheet, exactly like the original MSBTE document.</span>
 </div>
 
 <div id="saveReminder">
@@ -1671,9 +1676,10 @@ async function saveWord(){
  caption, caption *, .table-title, .table-title *, .section-title, .section-title * { font-family: "Times New Roman" !important; font-size: 12pt !important; }
  h2 { font-size:12pt !important; border-bottom:0.5pt solid #000; padding-bottom:3px; margin-top:18px; font-family: "Times New Roman", Times, serif !important; font-weight:bold; }
  h3 { font-size:12pt !important; margin-bottom:4px; font-family: "Times New Roman", Times, serif !important; font-weight:bold; }
- p, div { line-height:1.35; margin:4px 0; text-align:left; font-family: "Times New Roman", Times, serif !important; font-size:12pt; }
+ p, div { line-height:1; margin:4px 0; text-align:left; font-family: "Times New Roman", Times, serif !important; font-size:12pt; }
  table.scheme-table, table.scheme-table th, table.scheme-table td { font-size:8pt !important; padding:1px 2px; font-family: "Times New Roman", Times, serif !important; }
  table.qpp-table, table.qpp-table th, table.qpp-table td { font-size:8pt !important; padding:2px; font-family: "Times New Roman", Times, serif !important; }
+ body, body * { line-height:100% !important; mso-line-height-rule:auto; }
 </style>
 </head>
 <body>
@@ -1719,7 +1725,9 @@ ${bodyHTML}
                      .replace(/w:hAnsi="['"]*Times New Roman['"]*(,[^"]*)?"/gi, 'w:hAnsi="Times New Roman"')
                      .replace(/w:cs="['"]*Times New Roman['"]*(,[^"]*)?"/gi, 'w:cs="Times New Roman"')
                      .replace(/w:asciiTheme="[^"]*"/g, 'w:ascii="Times New Roman"')
-                     .replace(/w:hAnsiTheme="[^"]*"/g, 'w:hAnsi="Times New Roman"');
+                     .replace(/w:hAnsiTheme="[^"]*"/g, 'w:hAnsi="Times New Roman"')
+                     .replace(/w:line="\d+"/g, 'w:line="240"')
+                     .replace(/w:lineRule="[^"]*"/g, 'w:lineRule="auto"');
                  zip.file("word/document.xml", docXml);
              }
 
@@ -2241,6 +2249,7 @@ function showPreview(){
 }
 
 function doPrint(){
+ if(window.printPdfBlocked_ && printPdfBlocked_()){ alert("Print / PDF has been turned off by the admin."); return; }
  document.title = outputBaseName(collect());
  if($('preview').style.display!=='block') showPreview();
  setTimeout(function(){ window.print(); }, 300);
@@ -2422,7 +2431,7 @@ function renderAllCurr(q) {
             '<td ' + tdS + '>' + (rec.locked ? '🔒 Submitted' : 'Draft') + '</td>' +
             '<td ' + tdS + ' style="white-space:nowrap;"><div style="display:flex; gap:6px; flex-wrap:wrap;">' +
             '<button type="button" class="green" onclick="viewRecord(' + i + ',\'preview\')">Preview</button>' +
-            '<button type="button" class="secondary" onclick="viewRecord(' + i + ',\'print\')">Print / PDF</button>' +
+            '<button type="button" class="secondary pp-btn" onclick="viewRecord(' + i + ',\'print\')">Print / PDF</button>' +
             '<button type="button" class="secondary" onclick="viewRecord(' + i + ',\'word\')">Word</button>' +
             '</div></td></tr>';
     });
@@ -2433,6 +2442,7 @@ function renderAllCurr(q) {
 }
 
 async function viewRecord(idx, action) {
+    if (action === 'print' && window.printPdfBlocked_ && printPdfBlocked_()) { alert("Print / PDF has been turned off by the admin."); return; }
     const rec = allCurr[idx];
     if (!rec) return;
     if (!viewSnapshot) { viewSnapshot = collect(); viewPrevUnsaved = hasUnsavedOnlineChanges; }
@@ -4080,7 +4090,7 @@ body.wc-open #cmtFab { display: none !important; }
   const FONT = 'Times New Roman';
   const PAGE = { w: 11906, h: 16838, left: 850, right: 850, top: 1134, bottom: 1134, header: 454, footer: 454 };
   const CONTENT_W = PAGE.w - PAGE.left - PAGE.right;      // 10206 twips (18 cm)
-  const LINE = 324;                                         // 1.35 line spacing, as in the HTML output
+  const LINE = 240;                                         // single (1.0) line spacing
   const WORD_INCLUDE_HEADER_FOOTER = true;                  // running title / code header and institute footer
 
   function lib() {
@@ -4514,6 +4524,64 @@ body.wc-open #cmtFab { display: none !important; }
   restore();
   const origLoad = window.loadData;                       // loading a record must not change the remembered choice
   if (typeof origLoad === 'function') window.loadData = function () { const r = origLoad.apply(this, arguments); restore(); return r; };
+})();
+</script>
+<script>
+/* ===== Admin switch: hide the Print / PDF button for all other users =====
+   Stored online (same store as review comments), so it applies on every computer.
+   The admin always keeps the button. */
+(function () {
+  const KEY = "LAS_UI_SETTINGS", FORM = "secondForm";
+  const admin = isAdminUser_();
+  const style = document.createElement('style');
+  style.textContent = 'body.no-printpdf .pp-btn { display: none !important; }';
+  document.head.appendChild(style);
+
+  let hidden = !admin;                       // users: stay hidden until the server answers
+  function apply(value) {
+    hidden = !!value;
+    document.body.classList.toggle('no-printpdf', hidden && !admin);
+  }
+  window.printPdfBlocked_ = function () { return hidden && !admin; };
+
+  const box = document.getElementById('ppHideToggle');
+
+  async function load() {
+    try {
+      const url = GOOGLE_SCRIPT_URL + "?formType=" + FORM + "&recordKey=" + KEY + "&token=" + encodeURIComponent(getSessionToken_());
+      const j = await (await fetch(url, { method: "GET", mode: "cors" })).json();
+      if (handleAuthFailure_(j)) return;
+      const data = j && j.success && j.data ? (j.data.data || j.data) : null;   // no record yet = button shown
+      apply(data && data.hidePrintPdf);
+      if (admin) { box.checked = hidden; box.disabled = false; }
+    } catch (e) { console.warn("Could not read the Print / PDF setting:", e); }
+  }
+
+  if (admin) {
+    document.getElementById('ppAdminWrap').style.display = 'inline-flex';
+    box.addEventListener('change', async function (ev) {
+      ev.stopPropagation();
+      const want = box.checked;
+      box.disabled = true;
+      try {
+        const res = await fetch(GOOGLE_SCRIPT_URL, { method: "POST", mode: "cors", headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({ formType: FORM, token: getSessionToken_(), recordKey: KEY, courseCode: KEY, courseTitle: "Portal settings",
+            data: { hidePrintPdf: want, savedAt: Date.now() } }) });
+        const j = await res.json();
+        if (handleAuthFailure_(j)) return;
+        if (!j.success) throw new Error(j.message || "the server refused the save");
+        apply(want);
+        alert(want ? "Print / PDF is now hidden for all users." : "Print / PDF is now visible to all users.");
+      } catch (e) {
+        box.checked = !want;
+        alert("Setting not saved: " + e.message);
+      } finally { box.disabled = false; }
+    });
+  }
+
+  apply(hidden);
+  load();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) load(); });
 })();
 </script>
 </body>
